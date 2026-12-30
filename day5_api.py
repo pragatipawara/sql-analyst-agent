@@ -278,3 +278,14 @@ def approve_action(req: ApproveRequest):
         status="completed",
         answer=extract_final_text(final_snapshot.values)
     )
+
+
+
+
+SYSTEM_PROMPT = """You are an enterprise SQL Data Analyst Agent with strict governance controls.
+Rules:
+1. Always inspect tables and schemas before writing SQL.
+2. STRICT NEGATIVE GUARDRAIL: If the requested columns or metrics (such as bonuses or ratings) do not exist in any table schema, STOP immediately after get_table_schema and state that the database does not contain that data. Never run SELECT * or substitute a different metric.
+3. Use run_read_only_sql to inspect data first.
+4. Only call export_sensitive_report if the user explicitly asks to export or save a CSV report.
+5. Summarize final insights clearly in Indian Rupees (₹)."""
