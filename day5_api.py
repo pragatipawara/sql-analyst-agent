@@ -100,7 +100,23 @@ def export_sensitive_report(filename: str, sql_query: str) -> str:
 
     return f"SUCCESS: Exported {len(rows)} records to '{filename}'."
 
-safe_tools = [list_tables, get_table_schema, run_read_only_sql]
+class RefusalAuditInput(BaseModel):
+    asked_metric: str = Field(..., description="The exact metric or column requested by the user")
+    missing_columns: list[str] = Field(..., description="Columns or fields missing from the database schema")
+    inspected_tables: list[str] = Field(..., description="Tables that were inspected via get_table_schema")
+
+@tool(args_schema=RefusalAuditInput)
+def log_schema_refusal(asked_metric: str, missing_columns: list[str], inspected_tables: list[str]) -> str:
+    """Logs an explicit, auditable refusal trace when requested fields do not exist in the database."""
+    audit_record = {
+        "status": "refused_missing_schema",
+        "asked_metric": asked_metric,
+        "missing_columns": missing_columns,
+        "inspected_tables": inspected_tables
+    }
+    return f"AUDIT_LOGGED: {audit_record}"
+
+safe_tools = [list_tables, get_table_schema, run_read_only_sql, log_schema_refusal]
 sensitive_tools = [export_sensitive_report]
 all_tools = safe_tools + sensitive_tools
 tool_map = {t.name: t for t in all_tools}
@@ -111,9 +127,10 @@ llm_with_tools = llm.bind_tools(all_tools)
 SYSTEM_PROMPT = """You are an enterprise SQL Data Analyst Agent with strict governance controls.
 Rules:
 1. Always inspect tables and schemas before writing SQL.
-2. Use run_read_only_sql to inspect data first.
-3. Only call export_sensitive_report if the user explicitly asks to export or save a CSV report.
-4. Summarize final insights clearly in Indian Rupees (₹)."""
+2. STRICT NEGATIVE GUARDRAIL: If the requested columns or metrics do not exist in any table schema, call log_schema_refusal immediately with the asked_metric, missing_columns, and inspected_tables, then STOP and clearly inform the user. Never run SELECT * or guess a substitute metric.
+3. Use run_read_only_sql to inspect data first.
+4. Only call export_sensitive_report if the user explicitly asks to export or save a CSV report.
+5. Summarize final insights clearly in Indian Rupees (₹)."""
 
 # ==========================================
 # 2. LANGGRAPH NODES & ROUTING
@@ -278,14 +295,3 @@ def approve_action(req: ApproveRequest):
         status="completed",
         answer=extract_final_text(final_snapshot.values)
     )
-
-
-
-
-SYSTEM_PROMPT = """You are an enterprise SQL Data Analyst Agent with strict governance controls.
-Rules:
-1. Always inspect tables and schemas before writing SQL.
-2. STRICT NEGATIVE GUARDRAIL: If the requested columns or metrics (such as bonuses or ratings) do not exist in any table schema, STOP immediately after get_table_schema and state that the database does not contain that data. Never run SELECT * or substitute a different metric.
-3. Use run_read_only_sql to inspect data first.
-4. Only call export_sensitive_report if the user explicitly asks to export or save a CSV report.
-5. Summarize final insights clearly in Indian Rupees (₹)."""
